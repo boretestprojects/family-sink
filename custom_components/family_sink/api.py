@@ -1,11 +1,11 @@
 """Authenticated Home Assistant WebSocket commands for the panel."""
 
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api as ws
 from homeassistant.exceptions import Unauthorized
+from homeassistant.util import dt as dt_util
 import probatio
 
 from .const import DEFAULT_RULES, DOMAIN
@@ -159,9 +159,12 @@ async def admin(hass, connection, msg):
                 history = data.get("text")
                 if not isinstance(history, str):
                     raise InputError("invalid_import")
-                rows, invalid = await hass.async_add_executor_job(
-                    parse_history, history, ZoneInfo(hass.config.time_zone),
+                # Load the zone in the executor; fall back to the zone Home Assistant already applies.
+                zone = (
+                    await dt_util.async_get_time_zone(hass.config.time_zone)
+                    or dt_util.get_default_time_zone()
                 )
+                rows, invalid = await hass.async_add_executor_job(parse_history, history, zone)
                 if msg["action"] == "preview":
                     result = {
                         "sources": sorted({source for _, source, _ in rows}),

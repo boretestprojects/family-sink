@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/assets/badges/version.png" alt="Version 0.1.3" height="22"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badges/version.png" alt="Version 0.1.4" height="22"></a>
   <a href="INSTALLATION.md"><img src="docs/assets/badges/home-assistant.png" alt="Home Assistant 2026.10 and newer" height="22"></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.png" alt="MIT license" height="22"></a>
   <a href="#privacy"><img src="docs/assets/badges/local-first.png" alt="Local-first with data stored in Home Assistant" height="22"></a>

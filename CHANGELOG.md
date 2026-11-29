@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Load the Home Assistant time zone without blocking the event loop when importing history or recording a brush. Recording follows changes to the configured time zone.
+- Add regression tests for event-loop time zone loading, recorded timestamps, history import and daylight saving time.
+
 ## 0.1.3
 
 Release metadata for the Home Assistant community catalogue. The integration, game rules and panel are unchanged from 0.1.2.

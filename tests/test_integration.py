@@ -2,10 +2,13 @@
 
 import asyncio
 import base64
+from datetime import datetime
 from io import BytesIO
 import json
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import AsyncMock
+import zoneinfo
+import zoneinfo._common
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
@@ -18,6 +21,7 @@ from homeassistant.components.websocket_api.http import WebsocketAPIView
 from homeassistant.config_entries import ConfigEntries, ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er, frame
+from homeassistant.util import dt as dt_util
 from PIL import Image
 import pytest
 
@@ -41,7 +45,8 @@ def entry_for(domain, identifier):
 @pytest.fixture
 async def hass(tmp_path):
     instance = HomeAssistant(str(tmp_path))
-    instance.config.time_zone = "Europe/Oslo"
+    # Apply the zone the way Home Assistant does, so its default zone follows the configuration.
+    await instance.config.async_set_time_zone("Europe/Oslo")
     instance.config_entries = ConfigEntries(instance, {})
     instance.http = SimpleNamespace(
         async_register_static_paths=AsyncMock(), supervisor_unix_socket_path=None,
@@ -54,6 +59,7 @@ async def hass(tmp_path):
     await er.async_load(instance)
     yield instance
     await instance.async_stop(force=True)
+    dt_util.set_default_time_zone(dt_util.UTC)
 
 
 @pytest.fixture
@@ -303,6 +309,128 @@ async def test_websocket_auth_and_permissions(hass, runtime):
             assert response["error"]["code"] == "unauthorized"
         assert await runtime.store.import_rows([], {}) == {"added": 0, "duplicates": 0, "unmapped": 0}
         await asyncio.gather(admin_socket.close(), member_socket.close())
+
+
+@pytest.fixture
+def zone_loads(monkeypatch):
+    """Record whether time zone database reads happen on the event loop thread."""
+    loads = {"loop": [], "executor": []}
+    original = zoneinfo._common.load_tzdata
+
+    def load_tzdata(key):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            loads["executor"].append(key)
+        else:
+            loads["loop"].append(key)
+        return original(key)
+
+    # Read zones only from the tzdata package, so each first use of a name passes through load_tzdata.
+    monkeypatch.setattr(zoneinfo._common, "load_tzdata", load_tzdata)
+    zoneinfo.reset_tzpath(to=[])
+    ZoneInfo.clear_cache()
+    yield loads
+    zoneinfo.reset_tzpath()
+    ZoneInfo.clear_cache()
+
+
+async def admin_request(hass, action, data):
+    """Run the administrator WebSocket handler for a Home Assistant administrator."""
+    response = {}
+    connection = SimpleNamespace(
+        user=SimpleNamespace(is_admin=True),
+        send_result=lambda _id, result: response.update(result=result),
+        send_error=lambda _id, code, _message: response.update(error=code),
+    )
+    await api.admin.__wrapped__(hass, connection, {"id": 1, "action": action, "data": data})
+    return response
+
+
+def brush_at(hass, fixture, when, duration):
+    """Finish a brush whose state change is fired at a known UTC time."""
+    hass.states.async_set(fixture.state.entity_id, "running")
+    hass.states.async_set(fixture.duration.entity_id, str(duration))
+    hass.states.async_set(fixture.state.entity_id, "idle", timestamp=datetime.fromisoformat(when).timestamp())
+
+
+async def test_time_zone_is_not_loaded_on_the_event_loop(hass, runtime, monkeypatch, zone_loads):
+    clock = Clock()
+    monkeypatch.setattr(recorder, "async_call_later", clock.call_later)
+    one = brush(hass, 1)
+    person = await create_profile(runtime, "Rowan", one.device)
+    brush_at(hass, one, "2026-01-15T07:00:00+00:00", 125)
+    clock.advance(30)
+    await hass.async_block_till_done()
+    # Check the import path separately from the recorder.
+    ZoneInfo.clear_cache()
+    text = "2026-01-15T19:00:00|legacy|130"
+    assert await admin_request(hass, "preview", {"text": text}) == {
+        "result": {"sources": ["legacy"], "valid": 1, "invalid": 0},
+    }
+    imported = await admin_request(hass, "import", {"text": text, "mapping": {"legacy": person}})
+    assert imported == {"result": {"added": 1, "duplicates": 0, "unmapped": 0, "invalid": 0}}
+    assert [(row["timestamp"], row["duration"]) for row in runtime.store.sessions] == [
+        ("2026-01-15T08:00:00+01:00", 125), ("2026-01-15T19:00:00+01:00", 130),
+    ]
+    assert zone_loads["loop"] == []
+    assert "Europe/Oslo" in zone_loads["executor"]
+
+
+async def test_recorded_timestamps_across_daylight_saving_time(hass, runtime, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(recorder, "async_call_later", clock.call_later)
+    one = brush(hass, 1)
+    await create_profile(runtime, "Rowan", one.device)
+    fired = [
+        "2026-01-15T07:00:00+00:00", "2026-07-15T06:00:00+00:00",
+        "2026-03-29T00:59:59+00:00", "2026-03-29T01:00:00+00:00",
+        "2026-10-25T00:30:00+00:00", "2026-10-25T01:30:00+00:00",
+    ]
+    for duration, when in enumerate(fired, 120):
+        brush_at(hass, one, when, duration)
+        clock.advance(30)
+        await hass.async_block_till_done()
+    assert [(row["timestamp"], row["duration"]) for row in runtime.store.sessions] == [
+        ("2026-01-15T08:00:00+01:00", 120), ("2026-07-15T08:00:00+02:00", 121),
+        ("2026-03-29T01:59:59+01:00", 122), ("2026-03-29T03:00:00+02:00", 123),
+        ("2026-10-25T02:30:00+02:00", 124), ("2026-10-25T02:30:00+01:00", 125),
+    ]
+
+
+async def test_history_import_across_daylight_saving_time(hass, runtime):
+    person = await create_profile(runtime, "Rowan")
+    lines = [
+        "2026-01-15T08:00:00|legacy|120", "2026-07-15T08:00:00|legacy|121",
+        "2026-03-29T02:30:00|legacy|122", "2026-10-25T02:30:00|legacy|123",
+        "2026-10-25T01:30:00Z|legacy|124", "2026-03-29T00:30:00+00:00|legacy|125",
+    ]
+    imported = await admin_request(hass, "import", {"text": "\n".join(lines), "mapping": {"legacy": person}})
+    assert imported == {"result": {"added": 6, "duplicates": 0, "unmapped": 0, "invalid": 0}}
+    # A skipped spring-forward time keeps its wall clock with the earlier offset, the instant 01:30 UTC.
+    # An ambiguous autumn time is read as its first occurrence.
+    assert [(row["timestamp"], row["duration"]) for row in runtime.store.sessions] == [
+        ("2026-01-15T08:00:00+01:00", 120), ("2026-07-15T08:00:00+02:00", 121),
+        ("2026-03-29T02:30:00+01:00", 122), ("2026-10-25T02:30:00+02:00", 123),
+        ("2026-10-25T02:30:00+01:00", 124), ("2026-03-29T01:30:00+01:00", 125),
+    ]
+
+
+async def test_time_zone_change_applies_to_recording_and_import(hass, runtime, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(recorder, "async_call_later", clock.call_later)
+    one = brush(hass, 1)
+    person = await create_profile(runtime, "Rowan", one.device)
+    await hass.config.async_set_time_zone("America/New_York")
+    brush_at(hass, one, "2026-01-15T13:00:00+00:00", 120)
+    clock.advance(30)
+    await hass.async_block_till_done()
+    text = "2026-07-04T08:00:00|legacy|121"
+    imported = await admin_request(hass, "import", {"text": text, "mapping": {"legacy": person}})
+    assert imported["result"]["added"] == 1
+    assert [(row["timestamp"], row["duration"]) for row in runtime.store.sessions] == [
+        ("2026-01-15T08:00:00-05:00", 120), ("2026-07-04T08:00:00-04:00", 121),
+    ]
 
 
 async def test_defaults_example_matches_backend():

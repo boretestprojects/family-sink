@@ -2,11 +2,11 @@
 
 import asyncio
 import logging
-from zoneinfo import ZoneInfo
 
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.util import dt as dt_util
 
 from .const import MIN_SESSION_SECONDS, PAUSE_SECONDS
 from .discovery import BrushRegistry
@@ -99,7 +99,8 @@ class SessionRecorder:
             self._cancel(person)
             duration = snapshot_seconds(self.hass.states.get(duration_id))
             # Snapshot both inputs before the pause, even if the sensor resets to zero.
-            zone = ZoneInfo(self.hass.config.time_zone)
+            # Home Assistant keeps the loaded default zone in step with its configured time zone.
+            zone = dt_util.get_default_time_zone()
             timestamp = event.time_fired.astimezone(zone).isoformat(timespec="seconds")
 
             @callback
