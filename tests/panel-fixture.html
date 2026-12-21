@@ -33,6 +33,7 @@
     shell.attachShadow({ mode: "open" }).append(outerStyles, element);
   }
   const admin = query.has("admin");
+  const choices = query.has("people") ? [{ id: "sample", name: "Taylor", entity: "person.sample" }] : [];
   let hass = {
       language: "en",
       connected: true,
@@ -45,7 +46,10 @@
       async callWS(message) {
         if (message.type === "family_sink/dashboard") return {
           profiles: profiles.map((person) => ({
-            ...person, avatarRevision: person.id === "avery" ? "fixture-photo" : null,
+            ...person,
+            ...(person.ha_person?.name && { name: choices[0].name }),
+            ...(person.ha_person?.picture && { personPicture: "/api/image/serve/" + "a".repeat(32) + "/512x512" }),
+            avatarRevision: person.id === "avery" ? "fixture-photo" : null,
             entities: person.id === "rowan"
               ? { state: "sensor.demo_state", duration: "sensor.demo_time", battery: "sensor.demo_battery" } : {},
           })),
@@ -56,11 +60,14 @@
         }
         if (message.type === "family_sink/admin" && admin) {
           if (message.action === "settings") return {
-            profiles, rules, defaults: rules, devices: [], sensors: [], diagnostics: [], sessionCount: sessions.length,
+            profiles, people: choices, rules, defaults: rules, devices: [], sensors: [], diagnostics: [], sessionCount: sessions.length,
           };
           if (message.action === "profile") {
-            profiles.push({ ...message.data, id: "test-person" });
-            return { id: "test-person" };
+            const id = message.data.id ?? "test-person";
+            const existing = profiles.find((person) => person.id === id);
+            if (existing) Object.assign(existing, message.data);
+            else profiles.push({ ...message.data, id });
+            return { id };
           }
           if (message.action === "preview") return { sources: ["legacy"], valid: 1, invalid: 0 };
           if (message.action === "import") return { added: 1, duplicates: 0, unmapped: 0, invalid: 0 };

@@ -45,6 +45,12 @@ def clean_profile(data, profile_id):
         for role, identifier in manual.items()
     ) or len(set(manual.values())) != len(manual):
         raise InputError("invalid_assignment")
+    link = data.get("ha_person")
+    if link is not None:
+        if (not isinstance(link, dict) or not isinstance(link.get("id"), str) or not link["id"]
+                or any(type(link.get(key, True)) is not bool for key in ("name", "picture"))):
+            raise InputError("invalid_person")
+        link = {"id": link["id"], "name": link.get("name", True), "picture": link.get("picture", True)}
     if start is not None and start != "":
         try:
             if date.fromisoformat(start).isoformat() != start:
@@ -55,6 +61,7 @@ def clean_profile(data, profile_id):
         "id": profile_id, "name": name.strip(), "team": team.strip(),
         "color": color, "avatar": avatar, "active": active, "start": start or None,
         "device": device or None, "manual": manual,
+        "ha_person": link,
     }
 
 

@@ -76,10 +76,11 @@ When the GitHub repository is public, add `boretestprojects/family-sink` as a cu
 
 ## Set up your family
 
-1. Open the gear menu as a Home Assistant administrator and select **Add member**. Set the name, color, built-in avatar and optional team label.
-2. Choose a discovered toothbrush and save. Check **Diagnostics** for a working state and duration sensor. **Manual sensor selection** is available for incomplete mappings.
-3. Reopen the saved profile to upload a PNG, JPEG or WebP up to 2 MB. Each browser sees the same profile appearance after refresh.
-4. When a brush is replaced, change the assignment on the existing profile to keep its records. Assign each brush to one active member.
+1. Open the gear menu as a Home Assistant administrator and select **Add member**. Choose a color, built-in avatar and optional team label.
+2. Optionally select a [Home Assistant person](INSTALLATION.md#link-a-home-assistant-person) to use their name and picture. They can play without a login. Leave **Standalone profile** selected for guests.
+3. Choose a discovered toothbrush and save. Check **Diagnostics** for a working state and duration sensor. **Manual sensor selection** is available for incomplete mappings.
+4. Reopen the saved profile to upload a PNG, JPEG or WebP up to 2 MB. The local picture is also the fallback when the Home Assistant picture is unavailable.
+5. When a brush is replaced, change the assignment on the existing profile to keep its records. Assign each brush to one active member.
 
 <details>
 <summary>See participant setup, toothbrush assignment and game settings</summary>

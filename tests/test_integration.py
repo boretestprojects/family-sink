@@ -335,16 +335,118 @@ def zone_loads(monkeypatch):
     ZoneInfo.clear_cache()
 
 
-async def admin_request(hass, action, data):
+async def admin_request(hass, action, data, *, user=None):
     """Run the administrator WebSocket handler for a Home Assistant administrator."""
     response = {}
     connection = SimpleNamespace(
-        user=SimpleNamespace(is_admin=True),
+        user=user or SimpleNamespace(is_admin=True),
         send_result=lambda _id, result: response.update(result=result),
         send_error=lambda _id, code, _message: response.update(error=code),
     )
     await api.admin.__wrapped__(hass, connection, {"id": 1, "action": action, "data": data})
     return response
+
+
+def person_viewer(allowed):
+    return SimpleNamespace(
+        is_admin=True, permissions=SimpleNamespace(check_entity=lambda entity, policy: entity in allowed),
+    )
+
+
+async def dashboard_for(hass, user):
+    response = {}
+    connection = SimpleNamespace(user=user, send_result=lambda _id, result: response.update(result))
+    await api.dashboard.__wrapped__(hass, connection, {"id": 1})
+    return response
+
+
+async def test_person_link_permissions_rename_and_unlink(hass, runtime):
+    registry = er.async_get(hass)
+    entry = registry.async_get_or_create("person", "person", "fixture", suggested_object_id="sample")
+    photo = "/api/image/serve/" + "a" * 32 + "/512x512"
+    # A person without a tracker has unknown presence but a valid name and picture.
+    hass.states.async_set(entry.entity_id, "unknown", {
+        "friendly_name": "Taylor", "entity_picture": photo, "latitude": 42, "user_id": "private",
+    })
+    allowed = person_viewer({entry.entity_id})
+    denied = person_viewer(set())
+    choices = (await admin_request(hass, "settings", {}, user=allowed))["result"]["people"]
+    assert choices == [{"id": entry.id, "entity": entry.entity_id, "name": "Taylor"}]
+    assert (await admin_request(hass, "settings", {}, user=denied))["result"]["people"] == []
+    handle = brush(hass, 1)
+    player = await create_profile(runtime, "Fox", handle.device, avatar="fox")
+    await runtime.store.append("2026-02-04T08:00:00+01:00", player, 120)
+    data = {**runtime.store.profiles[player], "ha_person": {"id": entry.id}}
+    assert (await admin_request(hass, "profile", data, user=denied))["error"] == "invalid_person"
+    assert (await admin_request(hass, "profile", data, user=allowed))["result"]["id"] == player
+    visible = (await dashboard_for(hass, allowed))["profiles"][0]
+    assert visible["name"] == "Taylor" and visible["personPicture"] == photo
+    assert not {"latitude", "user_id", "ha_person"} & visible.keys()
+    private = (await dashboard_for(hass, denied))["profiles"][0]
+    assert private["name"] == "Fox" and "personPicture" not in private
+    assert entry.id not in json.dumps(private) and entry.entity_id not in json.dumps(private)
+    restored = FamilyStore(hass)
+    await restored.load()
+    assert restored.profiles[player]["ha_person"]["id"] == entry.id
+    assert "Taylor" not in json.dumps(restored.profiles) and photo not in json.dumps(restored.profiles)
+
+    renamed = registry.async_update_entity(entry.entity_id, new_entity_id="person.renamed")
+    hass.states.async_set(renamed.entity_id, "home", {"friendly_name": "Robin"})
+    viewer = person_viewer({renamed.entity_id})
+    updated = (await dashboard_for(hass, viewer))["profiles"][0]
+    assert updated["name"] == "Robin" and "personPicture" not in updated
+    assert (await dashboard_for(hass, allowed))["profiles"][0]["name"] == "Fox"
+    registry.async_remove(renamed.entity_id)
+    hass.states.async_remove(renamed.entity_id)
+    assert (await dashboard_for(hass, viewer))["profiles"][0]["name"] == "Fox"
+    replacement = registry.async_get_or_create("person", "person", "unrelated", suggested_object_id="renamed")
+    assert replacement.entity_id == renamed.entity_id and replacement.id != renamed.id
+    hass.states.async_set(replacement.entity_id, "unknown", {"friendly_name": "Someone else"})
+    assert (await dashboard_for(hass, viewer))["profiles"][0]["name"] == "Fox"
+    # Saving an older form must not silently unlink a player.
+    await create_profile(runtime, "Fox", handle.device, id=player)
+    assert runtime.store.profiles[player]["ha_person"]["id"] == entry.id
+    await create_profile(runtime, "Fox", handle.device, id=player, ha_person=None)
+    assert runtime.store.profiles[player]["ha_person"] is None
+    assert runtime.recorder.assignments[player].device == handle.device
+    assert runtime.store.sessions == restored.sessions
+
+
+async def test_person_overrides_and_local_pictures(hass, runtime):
+    entry = er.async_get(hass).async_get_or_create("person", "person", "sample")
+    user = person_viewer({entry.entity_id})
+    photo = "/api/image/serve/" + "b" * 32 + "/original"
+    hass.states.async_set(entry.entity_id, "home", {"friendly_name": "Taylor", "entity_picture": photo})
+    link = {"id": entry.id, "name": False}
+    player = (await api.save_profile(runtime, {"name": "Fox", "ha_person": link}, user))["id"]
+    shown = (await dashboard_for(hass, user))["profiles"][0]
+    assert shown["name"] == "Fox" and shown["personPicture"] == photo
+    await create_profile(runtime, "Fox", id=player, ha_person={"id": entry.id, "picture": False})
+    shown = (await dashboard_for(hass, user))["profiles"][0]
+    assert shown["name"] == "Taylor" and "personPicture" not in shown
+    await create_profile(runtime, "Fox", id=player, ha_person={"id": entry.id})
+    for path in ("//example.org/pixel", "https://example.org/a", "/api/other", photo + "?secret=1"):
+        hass.states.async_set(entry.entity_id, "home", {"entity_picture": path})
+        assert "personPicture" not in (await dashboard_for(hass, user))["profiles"][0]
+    hass.states.async_set(entry.entity_id, "unavailable", {"friendly_name": "Taylor", "entity_picture": photo})
+    shown = (await dashboard_for(hass, user))["profiles"][0]
+    assert shown["name"] == "Fox" and "personPicture" not in shown
+
+
+async def test_person_link_rejects_bad_input(hass, runtime):
+    handle = brush(hass, 1)
+    entry = er.async_get(hass).async_get_or_create("person", "person", "fixture")
+    hass.states.async_set(entry.entity_id, "unknown")
+    user = person_viewer({handle.state.entity_id, entry.entity_id})
+    for link in ("person.fake", {}, {"id": []}, {"id": "missing"}, {"id": handle.state.id},
+                 {"id": entry.entity_id}, {"id": entry.id, "name": 1}, {"id": entry.id, "picture": "true"}):
+        response = await admin_request(hass, "profile", {"name": "Fox", "ha_person": link}, user=user)
+        assert response["error"] == "invalid_person"
+    registry = er.async_get(hass)
+    registry.async_update_entity(entry.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+    response = await admin_request(hass, "profile", {"name": "Fox", "ha_person": {"id": entry.id}}, user=user)
+    assert response["error"] == "invalid_person"
+    assert runtime.store.profiles == {}
 
 
 def brush_at(hass, fixture, when, duration):

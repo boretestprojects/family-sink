@@ -70,6 +70,55 @@ test("admin can manage profiles, preview import and download export", async ({ p
   await expect(page.getByRole("heading", { name: "Jamie" })).toBeVisible();
 });
 
+test("admin links an existing player, overrides their name and unlinks without losing the photo", async ({ page }) => {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const card = page.locator("article.profile-card").nth(1);
+  await page.route("**/api/image/serve/**", (route) => route.fulfill({
+    contentType: "image/png",
+    body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==", "base64"),
+  }));
+  await page.goto("/?admin&people");
+  await button("Settings").click();
+  await button("Avery").click();
+  await page.getByLabel("Home Assistant person").selectOption("sample");
+  await expect(page.getByLabel("Fallback name")).toHaveValue("Avery");
+  await expect(page.getByLabel("Use Home Assistant name")).toBeChecked();
+  await expect(page.getByLabel("Use Home Assistant picture")).toBeChecked();
+  await button("Save").click();
+  await expect(button("Taylor")).toBeVisible();
+  await button("Back to the game").click();
+  await expect(card.getByRole("heading")).toHaveText("Taylor");
+  await expect(card.locator("img")).toHaveAttribute("src", /^\/api\/image\/serve\//);
+  await button("Settings").click();
+  await button("Taylor").click();
+  await page.getByLabel("Use Home Assistant name").uncheck();
+  await button("Save").click();
+  await button("Avery").click();
+  await page.getByLabel("Home Assistant person").selectOption("");
+  await button("Save").click();
+  await expect(page.getByLabel("Home Assistant person")).toHaveCount(0);
+  await button("Back to the game").click();
+  await expect(card.getByRole("heading")).toHaveText("Avery");
+  await expect(card.locator("img")).toHaveAttribute("src", /^data:image/);
+  await expect(page.locator("article.profile-card")).toHaveCount(6);
+});
+
+test("mobile linking suggests a neutral fallback and permits a local avatar", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/?admin&empty&people");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Add member" }).click();
+  await page.getByLabel("Home Assistant person").selectOption("sample");
+  await expect(page.getByLabel("Fallback name")).toHaveValue("Player 1");
+  await page.getByLabel("Use Home Assistant picture").uncheck();
+  await page.getByRole("combobox", { name: "Avatar", exact: true }).selectOption("fox");
+  expect(await page.locator(".settings-page").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Taylor" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to the game" }).click();
+  await expect(page.locator(".profile-avatar")).toHaveText("🦊");
+});
+
 test("tablet fits the Wall of Fame and the leaderboard in the panel", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto("/");
