@@ -47,13 +47,16 @@ function ProfileForm({ profile, setProfile, model, run, t, busy }) {
           {Object.entries(avatars).map(([id, emoji]) => <option key={id} value={id}>{emoji || t("initial")}</option>)}
         </select>
       </label>
-      <label>{t("gameStart")}
-        <input type="date" value={profile.start ?? ""} onChange={(event) => set("start", event.target.value || null)} />
-        <small>{t("gameStartHint")}</small>
-      </label>
-      <label className="self-start">
-        <span><input type="checkbox" checked={profile.active} onChange={(event) => set("active", event.target.checked)} /> {t("active")}</span>
-      </label>
+      <div className="settings-wide settings-form settings-pair">
+        <label>{t("gameStart")}
+          <input type="date" value={profile.start ?? ""} onChange={(event) => set("start", event.target.value || null)} />
+          <small>{t("gameStartHint")}</small>
+        </label>
+        <label className="settings-check">
+          <input type="checkbox" checked={profile.active} onChange={(event) => set("active", event.target.checked)} />
+          {t("active")}
+        </label>
+      </div>
       <label className="settings-wide">{t("brush")}
         <select value={profile.device ?? ""} onChange={(event) => setProfile({
           ...profile, device: event.target.value || null, manual: {},
@@ -82,7 +85,7 @@ function ProfileForm({ profile, setProfile, model, run, t, busy }) {
         </div>
       </details>
       {profile.id && (
-        <div className="settings-wide settings-form">
+        <div className="settings-wide settings-form settings-pair">
           <label>{t("upload")}
             <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy}
               onChange={(event) => {
@@ -94,13 +97,13 @@ function ProfileForm({ profile, setProfile, model, run, t, busy }) {
               }} />
             <small>{t("photoHelp")}</small>
           </label>
-          <button type="button" className="settings-button self-start" disabled={busy}
+          <button type="button" className="settings-button" disabled={busy}
             onClick={() => run((request) => request("avatar", { person: profile.id, image: null }), true)}>
             {t("removePhoto")}
           </button>
         </div>
       )}
-      <div className="settings-wide flex flex-wrap gap-2">
+      <div className="settings-wide settings-actions flex flex-wrap gap-2">
         <button className="settings-button primary" disabled={busy}>{t("save")}</button>
         <button className="settings-button" type="button" onClick={() => setProfile(null)}>{t("cancel")}</button>
       </div>
@@ -152,7 +155,7 @@ function Rules({ model, t, run, busy }) {
               value={values[key]} onChange={(event) => setValues({ ...values, [key]: event.target.value })} />
           </label>
         ))}
-        <div className="settings-wide flex flex-wrap gap-2">
+        <div className="settings-wide settings-actions flex flex-wrap gap-2">
           <button className="settings-button primary" disabled={busy}>{t("save")}</button>
           <button className="settings-button" type="button" onClick={() => setValues(ruleFields(model.defaults))}>{t("defaults")}</button>
         </div>
@@ -206,7 +209,7 @@ function History({ model, t, run, busy }) {
       <summary>{t("importExport")}</summary>
       <div className="settings-form">
         <label>{t("importFile")}<input type="file" accept=".txt,text/plain" onChange={fileChanged} disabled={busy} /></label>
-        <button className="settings-button self-start" type="button" onClick={exportHistory} disabled={busy}>{t("export")}</button>
+        <button className="settings-button" type="button" onClick={exportHistory} disabled={busy}>{t("export")}</button>
         {preview && (
           <>
             <div className="settings-wide">
@@ -221,7 +224,7 @@ function History({ model, t, run, busy }) {
                 </select>
               </label>
             ))}
-            <button className="settings-button primary self-start" type="button" onClick={importHistory}
+            <button className="settings-button primary" type="button" onClick={importHistory}
               disabled={busy || !Object.values(mapping).some(Boolean)}>{t("import")}</button>
           </>
         )}
@@ -277,7 +280,7 @@ export function Settings({ call, t, onClose, onChanged }) {
             <h2 className="text-lg font-black">{t("profiles")}</h2>
             <button className="settings-button" type="button" onClick={() => setProfile({ ...emptyProfile })}>{t("addProfile")}</button>
           </div>
-          <div className="flex flex-wrap gap-2 mb-3">
+          <div className="settings-members grid gap-2 mb-3">
             {model.profiles.map((person) => (
               <button key={person.id} className="settings-button" type="button" aria-pressed={profile?.id === person.id}
                 onClick={() => setProfile(person)}>

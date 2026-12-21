@@ -771,9 +771,6 @@ video {
   margin-top: calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));
   margin-bottom: calc(0.75rem * var(--tw-space-y-reverse));
 }
-.self-start {
-  align-self: flex-start;
-}
 .overflow-auto {
   overflow: auto;
 }
@@ -1520,8 +1517,7 @@ video {
 }
 .header-button:hover { background: white; }
 :is(button, input, select, summary):focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
-.date-tabs { overflow-x: auto; scrollbar-width: thin; padding-top: 2px; }
-.date-tabs .tab-polish[aria-pressed="true"] { transform: translateY(-2px); }
+.date-tabs { overflow-x: auto; scrollbar-width: thin; padding-block: .5rem; }
 .family-grid, .summary-grid { grid-template-columns: minmax(0, 1fr); }
 .profile-card {
   --profile-glow: color-mix(in srgb, var(--profile-color, transparent) 18%, transparent);
@@ -1568,13 +1564,14 @@ video {
 .score-table :is(th, td) { padding: .35rem .25rem; text-align: right; }
 .score-table th:first-child { text-align: left; overflow-wrap: anywhere; }
 .history-row { display: grid; gap: .45rem; grid-template-columns: minmax(0, 1fr) auto auto; }
-.settings-page { padding: 1rem; max-width: 900px; margin: 0 auto; color: #1e293b; }
+.settings-page { --control-height: 2.75rem; padding: 1rem; max-width: 900px; margin: 0 auto; color: #1e293b; }
 .settings-page > * + * { margin-top: 1rem; }
 .settings-section { border-radius: 1.25rem; padding: 1rem; }
 .settings-section > summary, .settings-form summary { cursor: pointer; font-weight: 800; }
 .settings-section[open] > summary { margin-bottom: .85rem; }
-.settings-form { display: grid; gap: .85rem; grid-template-columns: minmax(0, 1fr); }
-.settings-form > label { display: grid; gap: .3rem; font-weight: 700; font-size: .9rem; min-width: 0; }
+.settings-members { grid-template-columns: repeat(auto-fill, minmax(min(100%, 7.5rem), 1fr)); }
+.settings-form { display: grid; align-items: end; gap: .85rem; grid-template-columns: minmax(0, 1fr); }
+.settings-form > label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; font-weight: 700; font-size: .9rem; min-width: 0; }
 .settings-form :is(input:not([type="checkbox"]), select) {
   display: block;
   width: 100%;
@@ -1582,14 +1579,17 @@ video {
   background: white;
   border: 1px solid #cbd5e1;
   border-radius: .6rem;
-  padding: .55rem;
+  min-height: var(--control-height);
+  padding: .4rem .55rem;
   font-weight: 500;
 }
-.settings-form input[type="color"] { height: 2.4rem; }
+.settings-form input[type="color"] { height: var(--control-height); }
+.settings-form > .settings-check { display: flex; align-items: center; gap: .5rem; min-height: var(--control-height); }
+.settings-check input { flex: none; margin: 0; }
 .settings-form small { color: #475569; font-weight: 500; }
 .settings-form details .settings-form { margin-top: .7rem; }
 .settings-wide { grid-column: 1 / -1; min-width: 0; }
-.settings-button { padding: .5rem .8rem; border: 1px solid #cbd5e1; background: white; border-radius: .65rem; font-weight: 750; }
+.settings-button { min-width: 0; min-height: var(--control-height); max-width: 100%; overflow-wrap: anywhere; padding: .5rem .8rem; border: 1px solid #cbd5e1; background: white; border-radius: .65rem; font-weight: 750; }
 .settings-button:hover { background: #f8fafc; }
 .settings-button.primary, .settings-button[aria-pressed="true"] { color: white; background: #1d4ed8; border-color: #1d4ed8; }
 .settings-button:disabled { opacity: .6; cursor: default; }
@@ -1597,6 +1597,10 @@ video {
 
 @container (min-width: 640px) {
   .summary-grid, .settings-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Share the caption, control and hint rows so wrapped help stays below both controls. */
+  .settings-pair { row-gap: .3rem; }
+  .settings-pair > label:first-child { grid-row: 1 / 4; grid-template-rows: subgrid; align-self: stretch; }
+  .settings-pair > :last-child { grid-area: 2 / 2; align-self: stretch; }
   .brushing-pill { left: 7rem; right: auto; transform-origin: center left; }
 }
 @container (min-width: 800px) {
@@ -1607,6 +1611,10 @@ video {
   .dashboard-header { flex-wrap: wrap; }
   .header-actions { margin-left: auto; }
   .dashboard-header h1 { font-size: clamp(1rem, 4.8cqw, 1.25rem); }
+}
+@container (max-width: 480px) {
+  .settings-section h2 + .settings-button { width: 100%; }
+  .settings-actions > button { flex: 1 1 auto; }
 }
 @container (max-width: 360px) {
   .profile-card, .timeline-panel { padding: .8rem; }
