@@ -1,21 +1,23 @@
 # Installation and migration
 
-Family Sink is a custom Home Assistant integration by Padezhki Lab. It reads the state, duration and battery entities provided by the official **Oral-B** integration. Home Assistant and its Bluetooth stack handle all communication with the brush. [Oral-B setup and supported devices](https://www.home-assistant.io/integrations/oralb/)
+Family Sink is a custom Home Assistant integration by Padezhki Lab. It reads state, duration and optional battery sensors from [Home Assistant's Oral-B integration](https://www.home-assistant.io/integrations/oralb/) or [Oral-B Live](https://github.com/thomasgregg/oralb-ha). Each integration handles its own Bluetooth connections.
 
 ## Requirements
 
 - Home Assistant **2026.10.0 or later** and an administrator account for setup.
-- At least one brush reporting a toothbrush state and brushing duration through the official Oral-B integration.
+- At least one brush reporting a toothbrush state and brushing duration through either integration. Use one integration per handle. Different family members can use different integrations.
 - A working Bluetooth connection for that integration. Battery is optional and can require an active connection and close proximity to the brush. [Oral-B sensor requirements](https://www.home-assistant.io/integrations/oralb/)
 
 ## Install the local build
 
-1. Take a Home Assistant backup. Verify that each toothbrush you want to track appears under **Settings → Devices & services → Oral-B**. Run each brush briefly to verify Home Assistant receives its state and duration. [Oral-B setup and battery requirements](https://www.home-assistant.io/integrations/oralb/)
+1. Take a Home Assistant backup. Verify that each toothbrush you want to track appears under **Settings → Devices & services** under **Oral-B** or **Oral-B Live**. Run each brush briefly to verify Home Assistant receives its state and duration.
 2. Download the Family Sink ZIP from [GitHub Releases](https://github.com/boretestprojects/family-sink/releases) or use the local ZIP supplied for your installation. Extract the `family_sink` folder into your Home Assistant configuration's `custom_components` directory. If installing from a source checkout, use its complete `custom_components/family_sink` folder. On Home Assistant OS the resulting manifest path is `/config/custom_components/family_sink/manifest.json`. The installed folder includes `__init__.py` and the built `frontend` directory.
 3. Restart Home Assistant. As an administrator, open **Settings → Devices & services → Add integration**, search for **Family Sink**, and submit the setup form.
 4. Open **Family Sink** in the sidebar or visit `/family-sink` on your Home Assistant server. Open the gear icon under an administrator account and add your family members.
 5. Select each person's brush and save their profile. In **Diagnostics**, verify that the state and duration sensors are available. Use **Manual sensor selection** if an automatic mapping is missing or ambiguous. The state sensor should report `running` while brushing. A manual duration sensor should report seconds or carry a supported time unit.
 6. Set the profile color, team and built-in avatar in the profile editor. To add a personal picture, reopen a saved profile and upload a PNG, JPEG or WebP up to 2 MB.
+
+For **Oral-B Live**, select the handle. Family Sink excludes the separate iO Sense charger and uses the handle's **Time** sensor for live progress. If you select sensors manually, choose **Time** for duration. The other timers show values such as the target or the previous session length.
 
 When replacing a toothbrush, edit its existing participant and select the new device. The participant ID continues to link old sessions, points and achievements. Set a participant inactive to stop recording from their brush and remove them from current competition while retaining their records.
 
@@ -45,7 +47,7 @@ Both custom repository routes require public access to the repository. Use the l
 | Symptom | What to check |
 | --- | --- |
 | Family Sink is missing from **Add integration** | Confirm that the folder is named `family_sink`, that `manifest.json` is directly inside it, and that Home Assistant was restarted after copying the files. |
-| A brush is absent or its sensors are missing | Wake the brush, check its official Oral-B entity states, and verify that the state and duration entities are enabled. Use Family Sink's **Diagnostics** and manual selector if needed. |
+| A brush is absent or its sensors are missing | Wake the brush, check the entities in Oral-B or Oral-B Live, and verify that the state and duration entities are enabled. Use Family Sink's **Diagnostics** and manual selector if needed. |
 | The live timer appears, but no completed session appears | End a brush of at least 20 seconds, wait 30 seconds without resuming, then refresh the panel. Check that the profile is active and assigned. |
 | A second participant cannot save the same brush | Release the previous active assignment or mark that participant inactive before reusing the brush. |
 | Battery is blank | Check the battery entity in Home Assistant and the availability of an active Bluetooth connection. Other brush data can be available independently. |

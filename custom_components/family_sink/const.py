@@ -4,6 +4,7 @@ DOMAIN = "family_sink"
 PANEL_PATH = "family-sink"
 ASSET_URL = "/family_sink_assets"
 ORALB = "oralb"
+ORALB_LIVE = "oralb_live"
 PAUSE_SECONDS = 30
 MIN_SESSION_SECONDS = 20
 AVATARS = ("initial", "fox", "bear", "cat", "rabbit", "panda", "owl", "tooth")
