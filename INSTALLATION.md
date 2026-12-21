@@ -19,6 +19,17 @@ Family Sink is a custom Home Assistant integration by Padezhki Lab. It reads the
 
 When replacing a toothbrush, edit its existing participant and select the new device. The participant ID continues to link old sessions, points and achievements. Set a participant inactive to stop recording from their brush and remove them from current competition while retaining their records.
 
+## Link a Home Assistant person
+
+In **Family members**, add a player or edit an existing one. Select a **Home Assistant person** and save. The list shows available [People](https://www.home-assistant.io/integrations/person/) even if they have no login or location tracker. If there are no people to choose from, new profiles work as before.
+
+- **Use Home Assistant name** and **Use Home Assistant picture** are independent. Turn either off to keep a nickname or a game avatar. The game checks for changes on refresh, normally every 30 seconds.
+- Keep a **Fallback name** suitable for everyone who can see the game. Existing players keep their local names. New linked players get an editable name such as *Player 1*. If a viewer cannot read the person or the link is unavailable, the panel uses the local name and photo or avatar.
+- The panel displays pictures uploaded through Home Assistant. External URLs and custom file paths fall back to the Family Sink photo or avatar.
+- To unlink, choose **Standalone profile**. To reconnect, select a person again. Changing or removing a link keeps the same player, brush assignment, scores and history.
+
+The link stores a registry ID and two display choices. Family Sink does not copy the linked picture or name into its storage, expose presence data or change login permissions. Linking a person does not restrict access to the shared game or its history.
+
 ## Upgrade an existing installation
 
 Back up Home Assistant, then replace the installed `custom_components/family_sink` folder with the new release folder. Restart Home Assistant and refresh the panel. Your profiles, settings, avatars and history are stored separately from the installed files.
@@ -54,6 +65,6 @@ Both custom repository routes require public access to the repository. Use the l
 
 ## Local data and access
 
-The `.storage/family_sink` and `.storage/family_sink.avatars` files live under your Home Assistant configuration directory and are included in ordinary configuration backups. Photos are resized to a maximum of 256 pixels on the longest edge, converted to PNG and stripped of source metadata. Home Assistant authentication protects the panel data and photos. Each authenticated user can view the shared household, and live readings depend on that user's sensor permissions. Administrators can change settings, upload photos and use the history transfer interface. Treat these files, configuration backups and history exports as private household data.
+The `.storage/family_sink` and `.storage/family_sink.avatars` files live under your Home Assistant configuration directory and are included in ordinary configuration backups. Photos uploaded to Family Sink are resized to a maximum of 256 pixels on the longest edge, converted to PNG and stripped of source metadata. Home Assistant authentication protects the panel data and photos. Each authenticated user can view the shared household, and live readings depend on that user's sensor permissions. Administrators can change settings, upload photos and use the history transfer interface. Treat these files, configuration backups and history exports as private household data.
 
 If you remove the integration entry, Home Assistant removes its panel. Re-adding Family Sink restores the existing household data from those stores.

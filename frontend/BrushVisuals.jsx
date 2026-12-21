@@ -102,8 +102,11 @@ export const secondsToMissionText = (seconds, target, language = 'bg') => {
 };
 
 export const SafeAvatar = ({ user, image }) => {
-  const [error, setError] = useState(false);
-  if (!image || error) {
+  const [pictureFailed, setPictureFailed] = useState(false);
+  const [uploadFailed, setUploadFailed] = useState(false);
+  const picture = !pictureFailed && user.personPicture;
+  const source = picture || (!uploadFailed && image);
+  if (!source) {
     const emoji = avatars[user.avatar];
     return (
       <div className="w-full h-full flex items-center justify-center bg-white text-3xl select-none" style={{ color: user.color }}>
@@ -113,7 +116,8 @@ export const SafeAvatar = ({ user, image }) => {
       </div>
     );
   }
-  return <img src={image} alt="" className="w-full h-full object-cover" onError={() => setError(true)} />;
+  return <img src={source} alt="" className="w-full h-full object-cover"
+    onError={() => picture ? setPictureFailed(true) : setUploadFailed(true)} />;
 };
 
 export const ProgressRing = ({ progress = 0, size = 94, stroke = 8, color = '#22c55e', track = '#dbeafe', children }) => {

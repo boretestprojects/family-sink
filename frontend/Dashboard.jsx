@@ -42,7 +42,7 @@ function useAvatar(call, person, revision, cache) {
 
 function Portrait({ user, call, cache }) {
   const image = useAvatar(call, user.id, user.avatarRevision, cache);
-  return <SafeAvatar key={user.avatarRevision} user={user} image={image} />;
+  return <SafeAvatar key={`${user.avatarRevision}:${user.personPicture}`} user={user} image={image} />;
 }
 
 const moods = {

@@ -4,7 +4,7 @@ import { avatars } from "./i18n.js";
 const roles = ["state", "duration", "battery"];
 const emptyProfile = {
   name: "", team: "", color: "#2563eb", avatar: "initial", active: true, start: null,
-  device: null, manual: {},
+  device: null, manual: {}, ha_person: null,
 };
 
 function readPhoto(file) {
@@ -17,10 +17,25 @@ function readPhoto(file) {
   });
 }
 
+function playerName(profile, people) {
+  const link = profile?.ha_person;
+  return (link?.name && people?.find(({ id }) => id === link.id)?.name) || profile?.name;
+}
+
 function ProfileForm({ profile, setProfile, model, run, t, busy }) {
   const set = (key, value) => setProfile({ ...profile, [key]: value });
   const device = model.devices.find(({ id }) => id === profile.device);
   const sensors = model.sensors.filter((sensor) => !profile.device || !sensor.device || sensor.device === profile.device);
+
+  const link = profile.ha_person;
+  const people = model.people ?? [];
+  const missingPerson = link && !people.some(({ id }) => id === link.id);
+
+  function choosePerson(id) {
+    // Don't persist a person's private name as the public fallback.
+    const name = id && !profile.name.trim() ? `${t("player")} ${model.profiles.length + 1}` : profile.name;
+    setProfile({ ...profile, name, ha_person: id ? { name: true, picture: true, ...link, id } : null });
+  }
 
   const save = (event) => {
     event.preventDefault();
@@ -39,7 +54,29 @@ function ProfileForm({ profile, setProfile, model, run, t, busy }) {
 
   return (
     <form onSubmit={save} className="settings-form">
-      <label>{t("name")}<input required maxLength={80} value={profile.name} onChange={(event) => set("name", event.target.value)} /></label>
+      {(people.length > 0 || link) && (
+        <label className="settings-wide">{t("haPerson")}
+          <select value={link?.id ?? ""} onChange={(event) => choosePerson(event.target.value)}>
+            <option value="">{t("standalone")}</option>
+            {missingPerson && <option value={link.id}>{t("missing")}</option>}
+            {people.map(({ id, name, entity }) => <option key={id} value={id}>{name} · {entity}</option>)}
+          </select>
+          {missingPerson && <small role="status">{t("invalid_person")}</small>}
+        </label>
+      )}
+      {link && <>
+        {["name", "picture"].map((key) => (
+          <label key={key}>
+            <span><input type="checkbox" checked={link[key]}
+              onChange={(event) => set("ha_person", { ...link, [key]: event.target.checked })} />
+              {" "}{t(key === "name" ? "usePersonName" : "usePersonPicture")}</span>
+          </label>
+        ))}
+        <small className="settings-wide">{t("personHelp")}</small>
+      </>}
+      <label>{t(link?.name ? "fallbackName" : "name")}
+        <input required maxLength={80} value={profile.name} onChange={(event) => set("name", event.target.value)} />
+      </label>
       <label>{t("team")}<input maxLength={60} value={profile.team} onChange={(event) => set("team", event.target.value)} /></label>
       <label>{t("color")}<input type="color" value={profile.color} onChange={(event) => set("color", event.target.value)} /></label>
       <label>{t("avatar")}
@@ -217,7 +254,7 @@ function History({ model, t, run, busy }) {
               <label key={source} className="break-all">{source}
                 <select value={mapping[source]} onChange={(event) => setMapping({ ...mapping, [source]: event.target.value })}>
                   <option value="">{t("none")}</option>
-                  {model.profiles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                  {model.profiles.map((player) => <option key={player.id} value={player.id}>{playerName(player, model.people)}</option>)}
                 </select>
               </label>
             ))}
@@ -282,7 +319,7 @@ export function Settings({ call, t, onClose, onChanged }) {
               <button key={person.id} className="settings-button" type="button" aria-pressed={profile?.id === person.id}
                 onClick={() => setProfile(person)}>
                 <span className="profile-dot" style={{ background: person.color }} />
-                {person.name}{!person.active && ` · ${t("inactive")}`}
+                {playerName(person, model.people)}{!person.active && ` · ${t("inactive")}`}
               </button>
             ))}
           </div>
@@ -297,7 +334,7 @@ export function Settings({ call, t, onClose, onChanged }) {
           <ul className="space-y-3 mt-3 text-sm">
             {model.diagnostics.map(({ person, entities, conflict, pending }) => (
               <li key={person}>
-                <strong>{model.profiles.find(({ id }) => id === person)?.name}</strong>
+                <strong>{playerName(model.profiles.find(({ id }) => id === person), model.people)}</strong>
                 {conflict && <p className="text-red-700">{t("duplicate_brush")}</p>}
                 {pending && <p className="text-blue-700">{t("pending")}</p>}
                 {roles.map((role) => <div key={role} className="break-all">

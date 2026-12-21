@@ -1,16 +1,54 @@
 """Authenticated Home Assistant WebSocket commands for the panel."""
 
+import re
 from uuid import uuid4
 
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api as ws
+from homeassistant.const import ATTR_ENTITY_PICTURE, STATE_UNAVAILABLE
 from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 import probatio
 
 from .const import DEFAULT_RULES, DOMAIN
 from .discovery import BrushRegistry
 from .model import InputError, ROLES, clean_profile, clean_rules, normalize_avatar, parse_history
+
+
+# Only render photos uploaded to HA. Never send browsers to arbitrary URLs.
+PERSON_PICTURE = re.compile(r"/api/image/serve/[0-9a-f]{32}/(?:original|[0-9]+x[0-9]+)")
+
+
+def person_state(hass, registry_id, user):
+    """Resolve a stable registry ID, including people with no login or tracker."""
+    entry = er.async_get(hass).async_get(registry_id)
+    if (entry is None or entry.id != registry_id or entry.domain != "person" or entry.disabled
+            or not user.permissions.check_entity(entry.entity_id, POLICY_READ)):
+        return None
+    state = hass.states.get(entry.entity_id)
+    return state if state and state.state != STATE_UNAVAILABLE else None
+
+
+def person_choices(hass, user):
+    """Return only the fields needed to identify people in the admin picker."""
+    choices = []
+    for entry in er.async_get(hass).entities.values():
+        if entry.domain == "person" and (state := person_state(hass, entry.id, user)):
+            choices.append({"id": entry.id, "name": state.name, "entity": entry.entity_id})
+    return sorted(choices, key=lambda item: item["name"].casefold())
+
+
+def display_fields(hass, profile, user):
+    """Apply permitted overrides without copying HA data into shared storage."""
+    fields = {"name": profile["name"]}
+    if (link := profile.get("ha_person")) and (state := person_state(hass, link["id"], user)):
+        if link["name"]:
+            fields["name"] = state.name
+        picture = state.attributes.get(ATTR_ENTITY_PICTURE)
+        if link["picture"] and isinstance(picture, str) and PERSON_PICTURE.fullmatch(picture):
+            fields["personPicture"] = picture
+    return fields
 
 
 @ws.websocket_command({
@@ -35,7 +73,8 @@ async def dashboard(hass, connection, msg):
             if entity and connection.user.permissions.check_entity(entity, POLICY_READ):
                 allowed[role] = entity
         profiles.append({
-            **{key: profile[key] for key in ("id", "name", "active", "team", "color", "avatar", "start")},
+            **{key: profile[key] for key in ("id", "active", "team", "color", "avatar", "start")},
+            **display_fields(hass, profile, connection.user),
             "avatarRevision": store.avatars.get(person, {}).get("revision"),
             "entities": allowed,
         })
@@ -93,7 +132,7 @@ def settings_snapshot(runtime):
     }
 
 
-async def save_profile(runtime, data):
+async def save_profile(runtime, data, user=None):
     """Apply a profile edit and rebind state listeners when necessary."""
     person = data.get("id")
     store = runtime.store
@@ -101,9 +140,14 @@ async def save_profile(runtime, data):
         if person is not None and (not isinstance(person, str) or person not in store.profiles):
             raise InputError("missing_profile")
         person = person or uuid4().hex
-        profile = clean_profile(data, person)
-        registry = BrushRegistry(runtime.hass)
         previous = store.profiles.get(person, {})
+        # Older panels omit the field. Only an explicit null unlinks a player.
+        profile = clean_profile({"ha_person": previous.get("ha_person"), **data}, person)
+        link = profile["ha_person"]
+        if link and link["id"] != (previous.get("ha_person") or {}).get("id"):
+            if user is None or person_state(runtime.hass, link["id"], user) is None:
+                raise InputError("invalid_person")
+        registry = BrushRegistry(runtime.hass)
         if profile["device"] and profile["device"] != previous.get("device") and profile["device"] not in registry.devices:
             raise InputError("missing_device")
         assignment_changed = any(profile[key] != previous.get(key) for key in ("manual", "device"))
@@ -140,8 +184,9 @@ async def admin(hass, connection, msg):
         match msg["action"]:
             case "settings":
                 result = settings_snapshot(runtime)
+                result["people"] = person_choices(hass, connection.user)
             case "profile":
-                result = await save_profile(runtime, data)
+                result = await save_profile(runtime, data, connection.user)
             case "rules":
                 async with store.lock:
                     await store.save(rules=clean_rules(data))
