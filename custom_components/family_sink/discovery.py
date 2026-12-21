@@ -4,8 +4,11 @@ from dataclasses import dataclass
 
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .const import ORALB
+from .const import ORALB, ORALB_LIVE
 from .model import InputError, ROLES
+
+# Oral-B Live also reports duration sensors for the pacer, routine and past sessions.
+LIVE_ROLES = {"toothbrush_state": "state", "brushing_time": "duration", "battery": "battery"}
 
 
 @dataclass(frozen=True)
@@ -16,11 +19,12 @@ class Assignment:
     duration: str | None
     battery: str | None
     device: str | None
+    bluetooth: str | None = None
 
     @property
     def claims(self):
         """Brush identity and sensors exclusive to one active profile."""
-        return {key for key in (self.device, self.state, self.duration) if key}
+        return {key for key in (self.device, self.state, self.duration, self.bluetooth) if key}
 
 
 class BrushRegistry:
@@ -29,18 +33,32 @@ class BrushRegistry:
     def __init__(self, hass):
         self.hass = hass
         device_registry = dr.async_get(hass)
-        self.devices = {
-            device.id: device
-            for entry in hass.config_entries.async_entries(ORALB)
-            for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id)
-        }
         self.sensors = {
             entry.id: entry for entry in er.async_get(hass).entities.values()
             if entry.domain == "sensor" and not entry.disabled_by
         }
+        # A Live config entry can include an iO Sense charger. Only handles
+        # expose a toothbrush state or brushing timer, even when asleep.
+        live_handles = {
+            entry.device_id for entry in self.sensors.values()
+            if entry.platform == ORALB_LIVE and entry.translation_key in ("toothbrush_state", "brushing_time")
+        }
+        self.devices = {
+            device.id: device
+            for platform in (ORALB, ORALB_LIVE)
+            for entry in hass.config_entries.async_entries(platform, include_disabled=False)
+            for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id)
+            if platform == ORALB or device.id in live_handles
+        }
         self.auto = {device_id: {role: [] for role in ROLES} for device_id in self.devices}
         for entry in self.sensors.values():
-            if entry.platform != ORALB or entry.device_id not in self.auto:
+            if entry.device_id not in self.auto:
+                continue
+            if entry.platform == ORALB_LIVE:
+                if role := LIVE_ROLES.get(entry.translation_key):
+                    self.auto[entry.device_id][role].append(entry)
+                continue
+            if entry.platform != ORALB:
                 continue
             state = hass.states.get(entry.entity_id)
             attrs = state.attributes if state else {}
@@ -79,7 +97,14 @@ class BrushRegistry:
             if strict:
                 raise InputError("invalid_assignment")
             return Assignment(None, None, None, device)
-        return Assignment(*(selected.get(role) for role in ROLES), device)
+        # One physical handle can have separate device IDs across integrations.
+        # Keep the connection local to ownership checks, outside saved profiles.
+        brush = self.devices.get(device)
+        connections = brush.connections if brush else ()
+        bluetooth = next(
+            (address.casefold() for kind, address in connections if kind == dr.CONNECTION_BLUETOOTH), None,
+        )
+        return Assignment(*(selected.get(role) for role in ROLES), device, bluetooth)
 
     def describe_devices(self):
         """Show automatic mapping availability in the setup panel."""

@@ -80,6 +80,7 @@ def brush(hass, number, *, domain="oralb", standard=True):
         config_entry_id=entry.entry_id,
         identifiers={("fixture", f"brush{number}")},
         name=f"Brush {number}",
+        connections={(dr.CONNECTION_BLUETOOTH, f"02:00:00:00:00:{number:02X}")},
     )
     registry = er.async_get(hass)
     common = {"device_id": device.id, "config_entry": entry}
@@ -175,6 +176,99 @@ class Clock:
 def transition(hass, fixture, value, duration):
     hass.states.async_set(fixture.duration.entity_id, str(duration))
     hass.states.async_set(fixture.state.entity_id, value)
+
+
+def live_brush(hass, number):
+    """Register a synthetic Oral-B Live handle and its separate iO Sense charger."""
+    entry = entry_for("oralb_live", f"live{number}")
+    hass.config_entries._entries[entry.entry_id] = entry
+    devices = dr.async_get(hass)
+    handle = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, name=f"Live {number}", identifiers={("fixture", f"live{number}")},
+        connections={(dr.CONNECTION_BLUETOOTH, f"02:00:00:00:00:{number:02X}")},
+    )
+    charger = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, name="iO Sense", identifiers={("fixture", f"charger{number}")},
+    )
+
+    def sensor(key, device_class=None, device=handle):
+        return er.async_get(hass).async_get_or_create(
+            "sensor", "oralb_live", f"live{number}-{key}", config_entry=entry,
+            device_id=device.id, translation_key=key, original_device_class=device_class,
+        )
+
+    sensor("charger_state", device=charger)
+    sensor("charger_uptime", "duration", charger)
+    for key in ("sector_timer", "routine_length", "last_session_duration", "battery_time_remaining"):
+        sensor(key, "duration")
+    return SimpleNamespace(
+        device=handle.id, state=sensor("toothbrush_state"),
+        duration=sensor("brushing_time", "duration"), battery=sensor("battery", "battery"),
+    )
+
+
+async def test_live_and_official_brushes(hass, runtime, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(recorder, "async_call_later", clock.call_later)
+    official = brush(hass, 1)
+    live = live_brush(hass, 2)
+    mappings = {item["id"]: item["mapping"] for item in BrushRegistry(hass).describe_devices()}
+    assert set(mappings) == {official.device, live.device}
+    assert mappings[live.device] == {
+        "state": live.state.entity_id, "duration": live.duration.entity_id, "battery": live.battery.entity_id,
+    }
+    first = await create_profile(runtime, "Avery", official.device)
+    second = await create_profile(runtime, "Rowan", live.device)
+    with pytest.raises(InputError, match="duplicate_brush"):
+        await create_profile(runtime, "Casey", manual={"state": live.state.id})
+    transition(hass, official, "running", 0)
+    transition(hass, live, "running", 0)
+    transition(hass, live, "session_summary", 120)
+    transition(hass, official, "idle", 20)
+    clock.advance(30)
+    await hass.async_block_till_done()
+    assert {(row["userId"], row["duration"]) for row in runtime.store.sessions} == {(first, 20), (second, 120)}
+
+
+async def test_live_timer_renamed_then_disabled(hass, runtime):
+    live = live_brush(hass, 1)
+    registry = er.async_get(hass)
+    registry.async_remove(live.battery.entity_id)
+    person = await create_profile(runtime, "Avery", live.device)
+    timer = registry.async_update_entity(live.duration.entity_id, new_entity_id="sensor.renamed_timer")
+    await hass.async_block_till_done()
+    assignment = runtime.recorder.assignments[person]
+    assert assignment.duration == timer.entity_id
+    assert assignment.battery is None
+    registry.async_update_entity(timer.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert runtime.recorder.assignments[person].duration is None
+
+
+async def test_live_manual_timer_survives_ambiguous_mapping(hass, runtime):
+    live = live_brush(hass, 1)
+    er.async_get(hass).async_get_or_create(
+        "sensor", "oralb_live", "second_timer", device_id=live.device,
+        config_entry=hass.config_entries.async_get_entry(live.duration.config_entry_id),
+        translation_key="brushing_time", original_device_class="duration",
+    )
+    assert BrushRegistry(hass).describe_devices()[0]["mapping"]["duration"] is None
+    person = await create_profile(runtime, "Avery", manual={"state": live.state.id, "duration": live.duration.id})
+    assert runtime.recorder.assignments[person].duration == live.duration.entity_id
+
+
+async def test_same_bluetooth_handle_cannot_score_twice(hass, runtime):
+    official = brush(hass, 1)
+    person = await create_profile(runtime, "Avery", official.device)
+    live = live_brush(hass, 1)
+    await hass.async_block_till_done()
+    assert live.device != official.device
+    assert runtime.recorder.assignments[person].duration == official.duration.entity_id
+    with pytest.raises(InputError, match="duplicate_brush"):
+        await create_profile(runtime, "Casey", live.device)
+    await create_profile(runtime, "Avery", live.device, id=person)
+    assert runtime.recorder.assignments[person].duration == live.duration.entity_id
+    assert "02:00:00:00:00:01" not in json.dumps(api.settings_snapshot(runtime))
 
 
 async def test_independent_pause_resume_snapshots_and_minimum(hass, runtime, monkeypatch):

@@ -58,7 +58,7 @@ The date strip opens past timelines. Click an intermediate brush marker to revea
 
 [![Open your Home Assistant instance and open Family Sink in HACS or the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=boretestprojects&repository=family-sink&category=integration)
 
-You'll need **Home Assistant 2026.10.0 or newer**, administrator access for setup, and at least one brush with state and duration entities from the official **Oral-B** integration. Family Sink reads those entities from Home Assistant. Home Assistant's Oral-B integration handles communication with the toothbrush. [Official Oral-B setup and supported devices](https://www.home-assistant.io/integrations/oralb/)
+You'll need **Home Assistant 2026.10.0 or newer**, administrator access for setup, and at least one brush with state and duration sensors from [Home Assistant's Oral-B integration](https://www.home-assistant.io/integrations/oralb/) or [Oral-B Live](https://github.com/thomasgregg/oralb-ha). You can use different integrations for different brushes. Family Sink reads the sensors in Home Assistant and leaves Bluetooth communication to the integration you choose.
 
 ### Manual installation
 
@@ -108,7 +108,7 @@ The screenshots and animation were captured from the built panel with a fictiona
 
 ## Troubleshooting and contributing
 
-- **A toothbrush is missing.** Look for it in Home Assistant's **Oral-B** integration first, then open Family Sink's **Diagnostics**. [Toothbrush setup and common fixes](INSTALLATION.md#troubleshooting)
+- **A toothbrush is missing.** Check the brush under **Oral-B** or **Oral-B Live** first, then open Family Sink's **Diagnostics**. [Toothbrush setup and common fixes](INSTALLATION.md#troubleshooting)
 - **A session hasn't appeared yet.** Family Sink waits 30 seconds for a potential restart and records sessions of at least 20 seconds. Refresh the panel to check the latest stored sessions. [Recording rules](GAME_RULES.md#recording-and-the-game-day)
 - **Found a bug or want to help?** See [Contributing](CONTRIBUTING.md) for setup and the information to include in an issue. Use [GitHub Issues](https://github.com/boretestprojects/family-sink/issues) for public reports and the [security policy](SECURITY.md) for private security reports.
 
