@@ -22,6 +22,11 @@ test("desktop displays more than four profiles, a live brush and previous days",
   const first = page.locator(".profile-card").nth(0);
   const second = page.locator(".profile-card").nth(1);
   expect((await first.boundingBox()).y).toBe((await second.boundingBox()).y);
+  const centers = await page.locator("nav button").evaluateAll((buttons) => buttons.map((button) => {
+    const { top, height } = button.getBoundingClientRect();
+    return top + height / 2;
+  }));
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
   await first.getByRole("button", { name: "30 s" }).click();
   await expect(first.locator(".flip-inner")).toHaveClass(/flipped/);
   await page.getByRole("button", { name: "Earlier days" }).click();
@@ -70,6 +75,50 @@ test("admin can manage profiles, preview import and download export", async ({ p
   await expect(page.getByRole("heading", { name: "Jamie" })).toBeVisible();
 });
 
+test("settings actions line up with their fields and stack in narrow panels", async ({ page }) => {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto("/?admin");
+  await button("Settings").click();
+  await button("Rowan").click();
+  await page.getByText("Game rules", { exact: true }).click();
+  await page.getByText("History import and export", { exact: true }).click();
+  await page.getByLabel("Choose a history file").setInputFiles({
+    name: "history.txt", mimeType: "text/plain", buffer: Buffer.from("2026-02-04T08:00:00|legacy|120"),
+  });
+  const mapping = page.getByLabel("legacy");
+  await expect(mapping).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const pairs = [
+    [page.getByLabel("Upload photo"), button("Remove photo")],
+    [page.getByLabel("Choose a history file"), button("Download history")],
+    [mapping, button("Import")],
+    [page.getByLabel("Profile color"), page.getByLabel("Avatar")],
+  ];
+  for (const width of [1024, 640, 639, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [field, action] of pairs) {
+      const [left, right] = await Promise.all([field.boundingBox(), action.boundingBox()]);
+      if (width >= 640) {
+        expect(right.x).toBeGreaterThan(left.x + left.width);
+        expect(right.y).toBeCloseTo(left.y, 0);
+        expect(right.height).toBeCloseTo(left.height, 0);
+      } else {
+        expect(right.y).toBeGreaterThan(left.y + left.height);
+        expect(right.x).toBeCloseTo(left.x, 0);
+        expect(right.width).toBeCloseTo(left.width, 0);
+      }
+    }
+    const panel = page.locator("family-sink-panel");
+    expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    if (width >= 640) {
+      const date = await page.getByLabel("Game start date").boundingBox();
+      const check = await page.getByRole("checkbox", { name: "Active member" }).boundingBox();
+      expect(Math.abs(check.y + check.height / 2 - date.y - date.height / 2)).toBeLessThanOrEqual(1);
+    }
+  }
+  expect((await button("Rowan").boundingBox()).x).toBe((await button("Casey").boundingBox()).x);
+});
+
 test("tablet fits the Wall of Fame and the leaderboard in the panel", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto("/");
@@ -108,8 +157,11 @@ for (const motion of ["no-preference", "reduce"]) {
         .flatMap((sheet) => [...sheet.cssRules])
         .filter((rule) => rule instanceof CSSKeyframesRule)
         .map((rule) => rule.name);
-      const [pulse] = node.getAnimations();
-      const [spin] = icon.getAnimations();
+      // A CSS transition can appear before the keyframe animation in getAnimations().
+      const animation = (element, name) => element.getAnimations().find((item) => item.animationName === name);
+      const pulse = animation(node, "familySinkBadgePulse");
+      const spin = animation(icon, "familySinkActivitySpin");
+      if (!pulse || !spin) throw new Error("Missing badge pulse or activity spin");
       await Promise.all([pulse.ready, spin.ready]);
       const [pulseStart, spinStart] = [pulse.startTime, spin.startTime];
       const updates = [[250, 96, 64], [550, 99, 63], [900, 100, 62], [1250, 120, 61]];
@@ -142,8 +194,8 @@ for (const motion of ["no-preference", "reduce"]) {
         const continuity = {
           badge: card.querySelector(".brushing-pill") === node,
           icon: node.querySelector("svg") === icon,
-          pulse: node.getAnimations()[0] === pulse,
-          spin: icon.getAnimations()[0] === spin,
+          pulse: node.getAnimations().includes(pulse),
+          spin: icon.getAnimations().includes(spin),
           pulseDrift: pulse.startTime - pulseStart,
           spinDrift: spin.startTime - spinStart,
         };
