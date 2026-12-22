@@ -157,8 +157,11 @@ for (const motion of ["no-preference", "reduce"]) {
         .flatMap((sheet) => [...sheet.cssRules])
         .filter((rule) => rule instanceof CSSKeyframesRule)
         .map((rule) => rule.name);
-      const [pulse] = node.getAnimations();
-      const [spin] = icon.getAnimations();
+      // A CSS transition can appear before the keyframe animation in getAnimations().
+      const animation = (element, name) => element.getAnimations().find((item) => item.animationName === name);
+      const pulse = animation(node, "familySinkBadgePulse");
+      const spin = animation(icon, "familySinkActivitySpin");
+      if (!pulse || !spin) throw new Error("Missing badge pulse or activity spin");
       await Promise.all([pulse.ready, spin.ready]);
       const [pulseStart, spinStart] = [pulse.startTime, spin.startTime];
       const updates = [[250, 96, 64], [550, 99, 63], [900, 100, 62], [1250, 120, 61]];
@@ -191,8 +194,8 @@ for (const motion of ["no-preference", "reduce"]) {
         const continuity = {
           badge: card.querySelector(".brushing-pill") === node,
           icon: node.querySelector("svg") === icon,
-          pulse: node.getAnimations()[0] === pulse,
-          spin: icon.getAnimations()[0] === spin,
+          pulse: node.getAnimations().includes(pulse),
+          spin: icon.getAnimations().includes(spin),
           pulseDrift: pulse.startTime - pulseStart,
           spinDrift: spin.startTime - spinStart,
         };
